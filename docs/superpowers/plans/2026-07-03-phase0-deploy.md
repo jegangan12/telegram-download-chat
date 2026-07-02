@@ -28,6 +28,13 @@
 **Interfaces:**
 - Produces: рабочий `.venv` с установленным пакетом `telegram_download_chat` в editable-режиме и всеми extras (`gui,web,export,proxy`); импорт `telethon`, `streamlit`, `PySide6` без ошибок.
 
+> **Автоматизация:** всё Task 1 сворачивается в `bash scripts/setup_dev_env.sh`
+> (создаёт venv на 3.13 через uv, ставит extras + pytest/black/isort и пишет
+> `sitecustomize.py`-shim). Shim обязателен: проект лежит под кириллическим путём,
+> из-за чего `site` не подхватывает editable-`.pth` и `import telegram_download_chat`
+> падает; shim вычисляет `src` от своего `__file__` и добавляет в `sys.path`.
+> Ниже - ручные шаги для понимания/отладки.
+
 - [ ] **Step 1: Создать venv на Python 3.13 (uv сам скачает интерпретатор при отсутствии)**
 
 Run:
@@ -75,14 +82,43 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 ---
 
-### Task 2: Конфиг с реальными API-данными пользователя
+### Task 2: API-данные пользователя через .env (реализовано)
+
+Учётные данные задаются через `.env` (перекрывают `config.yml` и НЕ пишутся на
+диск в `config.yml`). Поддержка добавлена: `core/env_config.py` +
+`_resolve_api_credentials` в `auth.py`; переменные `TG_API_ID`, `TG_API_HASH`,
+`TG_PHONE`, `TG_PROXY_URL`. Приоритет: окружение > `./.env` > `<app>/.env` >
+`config.yml`. Шаблон - `.env.example` (сам `.env` в `.gitignore`).
 
 **Files:**
-- Create: `~/Library/Application Support/telegram-download-chat/config.yml` (вне репозитория, НЕ коммитится)
+- Create (человек): `.env` в корне репозитория (gitignored) ИЛИ `<app>/.env`
+- Alt: `~/Library/Application Support/telegram-download-chat/config.yml` (вне репозитория)
 
 **Interfaces:**
-- Consumes: `paths.get_default_config_path()` -> путь к `config.yml` в app-каталоге.
-- Produces: валидный `config.yml` с реальными `settings.api_id` и `settings.api_hash`.
+- Consumes: `env_config.resolve_credentials()` -> dict с `api_id`/`api_hash`/...
+- Produces: рабочие креды, доступные `auth.connect()` при подключении.
+
+- [ ] **Step 1 (человек): создать `.env` из шаблона и вписать креды**
+
+```bash
+cp .env.example .env
+# затем вписать TG_API_ID и TG_API_HASH (с my.telegram.org/apps)
+```
+
+- [ ] **Step 2: проверить, что креды читаются**
+
+```bash
+.venv/bin/python -c "
+from telegram_download_chat.core.env_config import resolve_credentials
+c = resolve_credentials()
+assert str(c.get('api_id','')).isdigit(), 'TG_API_ID не число/не задан'
+assert len(str(c.get('api_hash',''))) >= 32, 'TG_API_HASH короткий/не задан'
+print('creds OK: api_id задан, api_hash длиной', len(c['api_hash']))
+"
+```
+Expected: `creds OK: ...`.
+
+<details><summary>Альтернатива: старый способ через config.yml</summary>
 
 - [ ] **Step 1: Создать app-каталоги и заготовку конфига**
 
@@ -130,6 +166,8 @@ Run:
 git -C "/Users/evgenyganimar/Documents/ПРОГРАММИРОВАНИЕ (разработки)/telegram-download-chat-master" status --porcelain | grep -i config.yml && echo "ВНИМАНИЕ: config виден git" || echo "OK: config вне репозитория"
 ```
 Expected: `OK: config вне репозитория` (файл лежит в `~/Library/Application Support/...`, не в дереве репо).
+
+</details>
 
 ---
 
