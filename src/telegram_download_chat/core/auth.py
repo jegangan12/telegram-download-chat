@@ -11,6 +11,24 @@ from .auth_utils import TelegramAuth
 
 
 class AuthMixin:
+    def _resolve_api_credentials(self):
+        """Effective ``(api_id, api_hash, phone, proxy_url)`` for connecting.
+
+        Credentials supplied via environment variables or a ``.env`` file
+        (``TG_API_ID``/``TG_API_HASH``/``TG_PHONE``/``TG_PROXY_URL``) override
+        the values in ``config.yml``. Env/.env values are used only here and are
+        never written back to the config file.
+        """
+        from .env_config import resolve_credentials
+
+        settings = self.config.get("settings", {})
+        creds = resolve_credentials()
+        api_id = creds.get("api_id") or settings.get("api_id")
+        api_hash = creds.get("api_hash") or settings.get("api_hash")
+        phone = creds.get("phone") or settings.get("phone")
+        proxy_url = creds.get("proxy_url") or settings.get("proxy_url") or None
+        return api_id, api_hash, phone, proxy_url
+
     async def connect(
         self,
         phone: str = None,
@@ -26,10 +44,9 @@ class AuthMixin:
             return
 
         settings = self.config.get("settings", {})
-        api_id = settings.get("api_id")
-        api_hash = settings.get("api_hash")
+        api_id, api_hash, resolved_phone, proxy_url = self._resolve_api_credentials()
         if phone is None:
-            phone = settings.get("phone")
+            phone = resolved_phone
 
         session_file = str(get_app_dir() / "session.session")
         request_delay = settings.get("request_delay", 1)
@@ -44,8 +61,6 @@ class AuthMixin:
 
         self.logger.debug(f"Connecting to Telegram with API ID: {api_id}")
         self.logger.debug(f"Session file: {session_file}")
-
-        proxy_url = settings.get("proxy_url") or None
 
         try:
             self.telegram_auth = TelegramAuth(
